@@ -1,0 +1,53 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: build, vet, unit + envtest/testcontainers suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: build
+        run: CGO_ENABLED=0 go build ./...
+
+      - name: vet
+        run: CGO_ENABLED=0 go vet ./...
+
+      - name: envtest + testcontainers suite (internal/controller)
+        run: |
+          export KUBEBUILDER_ASSETS="$(CGO_ENABLED=0 go tool setup-envtest use -p path)"
+          CGO_ENABLED=0 go test ./internal/controller/... -v -timeout 180s -count=1
+
+  e2e:
+    name: kind end-to-end suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: install kind and kubectl
+        run: |
+          curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+          chmod +x ./kind
+          sudo mv ./kind /usr/local/bin/kind
+          curl -Lo ./kubectl "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          chmod +x ./kubectl
+          sudo mv ./kubectl /usr/local/bin/kubectl
+
+      - name: run the full e2e suite
+        run: ./hack/kind-e2e.sh
