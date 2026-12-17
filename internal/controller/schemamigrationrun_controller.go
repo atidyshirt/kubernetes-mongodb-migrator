@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,7 +36,8 @@ const defaultAckTimeout = 90 * time.Second
 // target can match many databases. See DESIGN.md section C.
 type SchemaMigrationRunReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme   *runtime.Scheme
+	Recorder record.EventRecorder
 }
 
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=schemamigrationruns,verbs=get;list;watch;update;patch
@@ -47,6 +49,7 @@ type SchemaMigrationRunReconciler struct {
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbworkloadbindings/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 func (r *SchemaMigrationRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
@@ -294,8 +297,12 @@ func (r *SchemaMigrationRunReconciler) runStep(
 	jobName := fmt.Sprintf("%s-%s", run.Name, direction)
 
 	if run.Status.CurrentJobRef == nil || run.Status.CurrentJobRef.Name != jobName {
-		if err := r.ensureJob(ctx, run, target, jobName, direction, args); err != nil && !apierrors.IsAlreadyExists(err) {
+		err := r.ensureJob(ctx, run, target, jobName, direction, args)
+		if err != nil && !apierrors.IsAlreadyExists(err) {
 			return ctrl.Result{}, err
+		}
+		if err == nil {
+			r.Recorder.Eventf(run, corev1.EventTypeNormal, "JobCreated", "created Job %s (direction=%s, version=%d, database=%s)", jobName, direction, run.Spec.Version, run.Spec.DatabaseName)
 		}
 		run.Status.CurrentJobRef = &corev1.LocalObjectReference{Name: jobName}
 		if err := r.Status().Update(ctx, run); err != nil {
@@ -443,8 +450,15 @@ func clearRequestMutator(current mongodbv1alpha1.ReadonlyState) mongodbv1alpha1.
 	return current
 }
 
+// transition is the single place every phase change in the state machine
+// passes through, which makes it the natural place to emit the audit trail:
+// one Event per real phase change, visible via `kubectl get events` and
+// `kubectl describe schemamigrationrun`, independent of whatever log level
+// the operator happens to be running at.
 func (r *SchemaMigrationRunReconciler) transition(ctx context.Context, run *mongodbv1alpha1.SchemaMigrationRun, phase mongodbv1alpha1.SchemaMigrationRunPhase, reason *mongodbv1alpha1.FailureReason) (ctrl.Result, error) {
-	changed := run.Status.Phase != phase
+	fromPhase := run.Status.Phase
+	phaseChanged := fromPhase != phase
+	changed := phaseChanged
 	run.Status.Phase = phase
 	if reason != nil && run.Status.FailureReason != *reason {
 		run.Status.FailureReason = *reason
@@ -465,7 +479,23 @@ func (r *SchemaMigrationRunReconciler) transition(ctx context.Context, run *mong
 	if err := r.Status().Update(ctx, run); err != nil {
 		return ctrl.Result{}, err
 	}
+	if phaseChanged {
+		r.recordPhaseEvent(run, fromPhase, phase, reason)
+	}
 	return ctrl.Result{}, nil
+}
+
+func (r *SchemaMigrationRunReconciler) recordPhaseEvent(run *mongodbv1alpha1.SchemaMigrationRun, from, to mongodbv1alpha1.SchemaMigrationRunPhase, reason *mongodbv1alpha1.FailureReason) {
+	eventType := corev1.EventTypeNormal
+	switch to {
+	case mongodbv1alpha1.RunPhaseFailed, mongodbv1alpha1.RunPhaseRollbackFailed:
+		eventType = corev1.EventTypeWarning
+	}
+	message := fmt.Sprintf("database %s: version %d, %s -> %s", run.Spec.DatabaseName, run.Spec.Version, from, to)
+	if reason != nil && *reason != "" {
+		message = fmt.Sprintf("%s (%s)", message, *reason)
+	}
+	r.Recorder.Event(run, eventType, string(to), message)
 }
 
 // SetupWithManager wires this reconciler into the manager.

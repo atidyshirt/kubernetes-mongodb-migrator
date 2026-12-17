@@ -95,19 +95,19 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	if err := (&MongoDBTargetReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager(mgr); err != nil {
+	if err := (&MongoDBTargetReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Recorder: mgr.GetEventRecorderFor("mongodbtarget-controller")}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "failed to set up MongoDBTarget controller:", err)
 		os.Exit(1)
 	}
-	if err := (&SchemaMigrationReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager(mgr); err != nil {
+	if err := (&SchemaMigrationReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Recorder: mgr.GetEventRecorderFor("schemamigration-controller")}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "failed to set up SchemaMigration controller:", err)
 		os.Exit(1)
 	}
-	if err := (&SchemaMigrationRunReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager(mgr); err != nil {
+	if err := (&SchemaMigrationRunReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Recorder: mgr.GetEventRecorderFor("schemamigrationrun-controller")}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "failed to set up SchemaMigrationRun controller:", err)
 		os.Exit(1)
 	}
-	if err := (&MongoDBWorkloadBindingReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager(mgr); err != nil {
+	if err := (&MongoDBWorkloadBindingReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Recorder: mgr.GetEventRecorderFor("mongodbworkloadbinding-controller")}).SetupWithManager(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, "failed to set up MongoDBWorkloadBinding controller:", err)
 		os.Exit(1)
 	}

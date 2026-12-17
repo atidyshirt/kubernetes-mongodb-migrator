@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -41,13 +42,15 @@ const ackAnnotationPrefix = "mongodb.example.com/ack-"
 // granularity SchemaMigrationRun actually locks and quiesces at.
 type MongoDBWorkloadBindingReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme   *runtime.Scheme
+	Recorder record.EventRecorder
 }
 
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbworkloadbindings,verbs=get;list;watch
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbworkloadbindings/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbtargets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;patch
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 func (r *MongoDBWorkloadBindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
@@ -80,6 +83,9 @@ func (r *MongoDBWorkloadBindingReconciler) Reconcile(ctx context.Context, req ct
 		perDatabase[dbName] = updated
 		if pending {
 			anyPending = true
+		}
+		if updated.ReadonlyState != current.ReadonlyState {
+			r.Recorder.Eventf(&binding, corev1.EventTypeNormal, string(updated.ReadonlyState), "database %s: %s -> %s", dbName, current.ReadonlyState, updated.ReadonlyState)
 		}
 	}
 

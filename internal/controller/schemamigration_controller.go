@@ -10,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -28,7 +29,8 @@ import (
 // state machine. All objects are assumed to live in one namespace.
 type SchemaMigrationReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme   *runtime.Scheme
+	Recorder record.EventRecorder
 }
 
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=schemamigrations,verbs=get;list;watch;update;patch
@@ -36,6 +38,7 @@ type SchemaMigrationReconciler struct {
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbtargets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbworkloadbindings,verbs=get;list;watch
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=schemamigrationruns,verbs=get;list;watch;create
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
@@ -95,8 +98,12 @@ func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 					})
 					continue
 				}
-				if err := r.createRun(ctx, &migration, target, dbName, runName); err != nil && !apierrors.IsAlreadyExists(err) {
+				err := r.createRun(ctx, &migration, target, dbName, runName)
+				if err != nil && !apierrors.IsAlreadyExists(err) {
 					return ctrl.Result{}, err
+				}
+				if err == nil {
+					r.Recorder.Eventf(&migration, corev1.EventTypeNormal, "RunCreated", "created SchemaMigrationRun %s for target %s, database %s", runName, target.Name, dbName)
 				}
 				status.Pending++
 				status.RunRefs = append(status.RunRefs, mongodbv1alpha1.SchemaMigrationRunRef{

@@ -11,9 +11,11 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -45,13 +47,15 @@ var systemDatabases = map[string]bool{"admin": true, "local": true, "config": tr
 // is a deliberate gap in this first cut, not an oversight.
 type MongoDBTargetReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme   *runtime.Scheme
+	Recorder record.EventRecorder
 }
 
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbtargets,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbtargets/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=mongodb.example.com,resources=mongodbconnections,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 func (r *MongoDBTargetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
@@ -158,9 +162,13 @@ func (r *MongoDBTargetReconciler) listMatchingDatabases(ctx context.Context, uri
 // mergeMatchedDatabases unions newly matched database names into the
 // target's status, leaving any existing entry's lock/version state alone,
 // and retries on write conflicts since SchemaMigrationRun also writes into
-// individual entries of this same map concurrently.
+// individual entries of this same map concurrently. Emits an audit event
+// only when at least one database is newly discovered - this reconciles
+// every 30s regardless, and an event on every no-op pass would be noise.
 func (r *MongoDBTargetReconciler) mergeMatchedDatabases(ctx context.Context, target *mongodbv1alpha1.MongoDBTarget, matched []string) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	var newlyAdded []string
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		newlyAdded = nil
 		var t mongodbv1alpha1.MongoDBTarget
 		if err := r.Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name}, &t); err != nil {
 			return err
@@ -171,6 +179,7 @@ func (r *MongoDBTargetReconciler) mergeMatchedDatabases(ctx context.Context, tar
 		for _, name := range matched {
 			if _, exists := t.Status.MatchedDatabases[name]; !exists {
 				t.Status.MatchedDatabases[name] = mongodbv1alpha1.MatchedDatabaseStatus{Phase: mongodbv1alpha1.MongoDBTargetPhaseIdle}
+				newlyAdded = append(newlyAdded, name)
 			}
 		}
 		now := metav1.Now()
@@ -178,10 +187,18 @@ func (r *MongoDBTargetReconciler) mergeMatchedDatabases(ctx context.Context, tar
 		setCondition(&t.Status.Conditions, "Ready", true, "Discovered", fmt.Sprintf("%d databases matched", len(matched)))
 		return r.Status().Update(ctx, &t)
 	})
+	if err == nil && len(newlyAdded) > 0 {
+		r.Recorder.Eventf(target, corev1.EventTypeNormal, "DatabasesDiscovered", "newly matched: %v", newlyAdded)
+	}
+	return err
 }
 
+// recordDiscoveryError emits a Warning event only the first time discovery
+// starts failing (Ready flips True/Unknown -> False), not on every repeat
+// of an ongoing failure at the 30s poll interval.
 func (r *MongoDBTargetReconciler) recordDiscoveryError(ctx context.Context, target *mongodbv1alpha1.MongoDBTarget, discoverErr error) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	wasAlreadyFailing := apimeta.IsStatusConditionFalse(target.Status.Conditions, "Ready")
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var t mongodbv1alpha1.MongoDBTarget
 		if err := r.Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name}, &t); err != nil {
 			return err
@@ -189,6 +206,10 @@ func (r *MongoDBTargetReconciler) recordDiscoveryError(ctx context.Context, targ
 		setCondition(&t.Status.Conditions, "Ready", false, "DiscoveryFailed", discoverErr.Error())
 		return r.Status().Update(ctx, &t)
 	})
+	if err == nil && !wasAlreadyFailing {
+		r.Recorder.Eventf(target, corev1.EventTypeWarning, "DiscoveryFailed", "%v", discoverErr)
+	}
+	return err
 }
 
 // SetupWithManager wires this reconciler into the manager. It also watches
