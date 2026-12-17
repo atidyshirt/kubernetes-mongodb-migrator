@@ -1,9 +1,11 @@
 name: publish-image
 
+# Only main here - version tags are handled by release.yml, which drives
+# both the image's semver tags and the Helm chart's version from the same
+# tag in one place, so they can never drift apart.
 on:
   push:
     branches: [main]
-    tags: ['v*']
 
 permissions:
   contents: read
@@ -28,9 +30,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest
             type=sha,format=short
-            type=semver,pattern={{version}}
 
       - uses: docker/setup-buildx-action@v3
 

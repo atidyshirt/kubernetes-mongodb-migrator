@@ -30,6 +30,9 @@ jobs:
           export KUBEBUILDER_ASSETS="$(CGO_ENABLED=0 go tool setup-envtest use -p path)"
           CGO_ENABLED=0 go test ./internal/controller/... -v -timeout 180s -count=1
 
+      - name: chart CRDs match generated CRDs (no drift)
+        run: diff -ru config/crd/bases charts/mongodb-operator/crds
+
   e2e:
     name: kind end-to-end suite
     runs-on: ubuntu-latest
