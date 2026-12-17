@@ -1,0 +1,43 @@
+image:
+  repository: ghcr.io/atidyshirt/kubernetes-mongodb-migrator
+  # Defaults to .Chart.AppVersion when empty - set explicitly to pin a
+  # version independently of the chart's own appVersion if you ever need to.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# 3 replicas with leader election: exactly one is ever actively reconciling
+# at a time (see leaderElection.enabled below), the others sit hot-standby.
+# Running replicaCount > 1 with leaderElection.enabled: false would be
+# actively dangerous (duplicate Jobs, racing locks), not just redundant -
+# the chart does not let you do that; see templates/deployment.yaml.
+replicaCount: 3
+
+leaderElection:
+  enabled: true
+
+podAntiAffinity:
+  # Preferred, not required: a single-node cluster must still be able to
+  # schedule every replica.
+  enabled: true
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+serviceAccount:
+  create: true
+  name: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
+
+metricsBindAddress: "0"
+healthProbeBindAddress: ":8081"
+
+nodeSelector: {}
+tolerations: []

@@ -1,0 +1,12 @@
+apiVersion: v2
+name: mongodb-operator
+description: Kubernetes operator for orchestrating MongoDB schema migrations across many databases, with a two-phase read-only handshake and an auditable event trail.
+type: application
+# version and appVersion are both bumped together by the release workflow
+# (.github/workflows/release.yml) from the pushed vX.Y.Z git tag - this file
+# is not hand-edited per release.
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/atidyshirt/kubernetes-mongodb-migrator
+sources:
+  - https://github.com/atidyshirt/kubernetes-mongodb-migrator

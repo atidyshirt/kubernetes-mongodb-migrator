@@ -1,0 +1,65 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "mongodb-operator.serviceAccountName" . }}
+  labels:
+    {{- include "mongodb-operator.labels" . | nindent 4 }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "mongodb-operator.fullname" . }}-manager-role
+  labels:
+    {{- include "mongodb-operator.labels" . | nindent 4 }}
+# Generated from the kubebuilder RBAC markers across the controllers and
+# cmd/main.go - see config/rbac/role.yaml, which is generated the same way
+# and should be kept in sync by `make manifests` (controller-gen).
+rules:
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "patch", "watch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+  - apiGroups: ["mongodb.example.com"]
+    resources: ["mongodbconnections", "mongodbworkloadbindings"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["mongodb.example.com"]
+    resources: ["mongodbtargets", "schemamigrations"]
+    verbs: ["get", "list", "patch", "update", "watch"]
+  - apiGroups: ["mongodb.example.com"]
+    resources:
+      - mongodbtargets/status
+      - mongodbworkloadbindings/status
+      - schemamigrationruns/status
+      - schemamigrations/status
+    verbs: ["get", "patch", "update"]
+  - apiGroups: ["mongodb.example.com"]
+    resources: ["schemamigrationruns"]
+    verbs: ["create", "get", "list", "patch", "update", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "mongodb-operator.fullname" . }}-manager-rolebinding
+  labels:
+    {{- include "mongodb-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "mongodb-operator.fullname" . }}-manager-role
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "mongodb-operator.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}

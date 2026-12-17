@@ -1,0 +1,14 @@
+mongodb-operator {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+
+Check it's running:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+
+{{- if gt (int .Values.replicaCount) 1 }}
+Check which replica holds the leader lease:
+  kubectl -n {{ .Release.Namespace }} get lease -o wide
+{{- end }}
+
+Next, create a MongoDBConnection pointing at your MongoDB, then a
+MongoDBTarget selecting the databases to manage. See
+https://github.com/atidyshirt/kubernetes-mongodb-migrator/blob/main/DESIGN.md
+for the full resource model.
