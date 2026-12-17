@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mongodb-operator-controller-manager
+  namespace: mongodb-operator-system
+spec:
+  # With 3 replicas, allow at most 1 to be voluntarily disrupted (node
+  # drain, cluster upgrade, etc.) at a time, keeping 2 available - one of
+  # which is always the leader or can immediately become it.
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: mongodb-operator

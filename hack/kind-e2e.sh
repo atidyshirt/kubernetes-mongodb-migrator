@@ -98,6 +98,7 @@ kubectl apply -f "$ROOT_DIR/config/rbac/service_account.yaml" >/dev/null
 kubectl apply -f "$ROOT_DIR/config/rbac/role.yaml" >/dev/null
 kubectl apply -f "$ROOT_DIR/config/rbac/role_binding.yaml" >/dev/null
 kubectl apply -f "$ROOT_DIR/config/manager/manager.yaml" >/dev/null
+kubectl apply -f "$ROOT_DIR/config/manager/pdb.yaml" >/dev/null
 if [ "$REUSED_CLUSTER" = "1" ]; then
   log "restarting operator to pick up the freshly built image"
   kubectl -n mongodb-operator-system rollout restart deployment/mongodb-operator-controller-manager >/dev/null
