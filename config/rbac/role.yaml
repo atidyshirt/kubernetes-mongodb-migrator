@@ -1,0 +1,81 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+- apiGroups:
+  - mongodb.example.com
+  resources:
+  - mongodbconnections
+  - mongodbworkloadbindings
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - mongodb.example.com
+  resources:
+  - mongodbtargets
+  - schemamigrations
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - mongodb.example.com
+  resources:
+  - mongodbtargets/status
+  - mongodbworkloadbindings/status
+  - schemamigrationruns/status
+  - schemamigrations/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - mongodb.example.com
+  resources:
+  - schemamigrationruns
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
