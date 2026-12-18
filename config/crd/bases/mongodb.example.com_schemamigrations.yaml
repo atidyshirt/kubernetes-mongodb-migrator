@@ -79,6 +79,15 @@ spec:
               image:
                 description: Image is the container image used for the migration Job.
                 type: string
+              maxConcurrentRuns:
+                default: 10
+                description: |-
+                  MaxConcurrentRuns caps how many runs of this migration are in progress at once,
+                  so the fan-out over many databases does not all hit one MongoDB together.
+                  Zero means unlimited.
+                format: int32
+                minimum: 0
+                type: integer
               maxFailures:
                 description: |-
                   MaxFailures stops the controller from creating new runs once this many runs have
