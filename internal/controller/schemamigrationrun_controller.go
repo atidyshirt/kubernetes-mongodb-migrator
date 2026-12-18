@@ -278,6 +278,10 @@ func (r *SchemaMigrationRunReconciler) updateTargetAppliedVersion(ctx context.Co
 }
 
 func (r *SchemaMigrationRunReconciler) handleFailed(ctx context.Context, run *mongodbv1alpha1.SchemaMigrationRun, target *mongodbv1alpha1.MongoDBTarget) (ctrl.Result, error) {
+	// The up step never ran: a down step would undo work that nobody did.
+	if run.Status.CurrentJobRef == nil {
+		return r.handleClear(ctx, run, target, mongodbv1alpha1.RunPhaseRolledBack, true)
+	}
 	if run.Spec.RollbackPolicy == mongodbv1alpha1.RollbackPolicyManual && !run.Spec.RollbackApproved {
 		// Wait for a person to set spec.rollbackApproved. The default watch on
 		// this object's own spec/status changes re-triggers us when they do.
@@ -376,23 +380,7 @@ func (r *SchemaMigrationRunReconciler) ensureJob(ctx context.Context, run *mongo
 		},
 		Spec: batchv1.JobSpec{
 			BackoffLimit: &backoffLimit,
-			Template: corev1.PodTemplateSpec{
-				Spec: corev1.PodSpec{
-					RestartPolicy: corev1.RestartPolicyNever,
-					Containers: []corev1.Container{
-						{
-							Name:  "migrate",
-							Image: run.Spec.Image,
-							Args:  fullArgs,
-							EnvFrom: []corev1.EnvFromSource{
-								{SecretRef: &corev1.SecretEnvSource{
-									LocalObjectReference: corev1.LocalObjectReference{Name: connection.Spec.ConnectionSecretRef.Name},
-								}},
-							},
-						},
-					},
-				},
-			},
+			Template:     migrationPodTemplate(&connection, run.Spec.Image, fullArgs),
 		},
 	}
 	if run.Spec.ActiveDeadlineSeconds > 0 {
@@ -402,6 +390,39 @@ func (r *SchemaMigrationRunReconciler) ensureJob(ctx context.Context, run *mongo
 		return err
 	}
 	return r.Create(ctx, job)
+}
+
+const migrateContainerName = "migrate"
+
+// migrationPodTemplate lays the migration container over the connection's
+// JobTemplate. Image and args always come from the migration.
+func migrationPodTemplate(connection *mongodbv1alpha1.MongoDBConnection, image string, args []string) corev1.PodTemplateSpec {
+	var template corev1.PodTemplateSpec
+	if connection.Spec.JobTemplate != nil {
+		template = *connection.Spec.JobTemplate.DeepCopy()
+	}
+	if template.Spec.RestartPolicy == "" {
+		template.Spec.RestartPolicy = corev1.RestartPolicyNever
+	}
+	index := -1
+	for i := range template.Spec.Containers {
+		if template.Spec.Containers[i].Name == migrateContainerName {
+			index = i
+		}
+	}
+	if index < 0 {
+		template.Spec.Containers = append(template.Spec.Containers, corev1.Container{Name: migrateContainerName})
+		index = len(template.Spec.Containers) - 1
+	}
+	container := &template.Spec.Containers[index]
+	container.Image = image
+	container.Args = args
+	container.EnvFrom = append(container.EnvFrom, corev1.EnvFromSource{
+		SecretRef: &corev1.SecretEnvSource{
+			LocalObjectReference: corev1.LocalObjectReference{Name: connection.Spec.ConnectionSecretRef.Name},
+		},
+	})
+	return template
 }
 
 // updateBindingDatabaseState applies mutate to the current readonlyState of
@@ -444,7 +465,8 @@ func quiesceRequestMutator(current mongodbv1alpha1.ReadonlyState) mongodbv1alpha
 }
 
 func clearRequestMutator(current mongodbv1alpha1.ReadonlyState) mongodbv1alpha1.ReadonlyState {
-	if current == mongodbv1alpha1.ReadonlyStateAcked || current == mongodbv1alpha1.ReadonlyStateAckTimeout {
+	switch current {
+	case mongodbv1alpha1.ReadonlyStateSignalSent, mongodbv1alpha1.ReadonlyStateAcked, mongodbv1alpha1.ReadonlyStateAckTimeout:
 		return mongodbv1alpha1.ReadonlyStateClearSignalSent
 	}
 	return current

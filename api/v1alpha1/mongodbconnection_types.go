@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -13,6 +14,15 @@ type MongoDBConnectionSpec struct {
 	// TLSCASecretRef optionally points at a Secret with a CA bundle for TLS.
 	// +optional
 	TLSCASecretRef *SecretKeyRef `json:"tlsCaSecretRef,omitempty"`
+	// JobTemplate is the base Pod template for every migration Job that uses
+	// this connection: service account, security contexts, client-certificate
+	// volumes, mesh labels. Settings for the migration itself go on a
+	// container named "migrate"; the controller sets its image and args.
+	// +optional
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Type=object
+	JobTemplate *corev1.PodTemplateSpec `json:"jobTemplate,omitempty"`
 }
 
 // MongoDBConnectionStatus reports whether the connection's credentials are usable.

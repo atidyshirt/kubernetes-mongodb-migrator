@@ -58,6 +58,14 @@ spec:
                 required:
                 - name
                 type: object
+              jobTemplate:
+                description: |-
+                  JobTemplate is the base Pod template for every migration Job that uses
+                  this connection: service account, security contexts, client-certificate
+                  volumes, mesh labels. Settings for the migration itself go on a
+                  container named "migrate"; the controller sets its image and args.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
               tlsCaSecretRef:
                 description: TLSCASecretRef optionally points at a Secret with a CA
                   bundle for TLS.

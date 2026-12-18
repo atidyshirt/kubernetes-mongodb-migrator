@@ -39,5 +39,9 @@ resources:
 metricsBindAddress: "0"
 healthProbeBindAddress: ":8081"
 
+# Client certificates that the connection URI names by file path.
+extraVolumes: []
+extraVolumeMounts: []
+
 nodeSelector: {}
 tolerations: []
