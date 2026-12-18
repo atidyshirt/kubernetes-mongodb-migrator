@@ -29,7 +29,7 @@ type QuiesceSpec struct {
 	// Required says whether this migration must quiesce its bound workloads before it runs.
 	// +optional
 	// +kubebuilder:default=true
-	Required bool `json:"required,omitempty"`
+	Required bool `json:"required"`
 	// AckTimeoutSeconds is how long to wait for every bound workload to acknowledge.
 	// +optional
 	// +kubebuilder:default=90
@@ -76,6 +76,13 @@ type SchemaMigrationSpec struct {
 	// failed. Zero means unlimited. Runs already in progress are never stopped by this.
 	// +optional
 	MaxFailures int32 `json:"maxFailures,omitempty"`
+	// MaxConcurrentRuns caps how many runs of this migration are in progress at once,
+	// so the fan-out over many databases does not all hit one MongoDB together.
+	// Zero means unlimited.
+	// +optional
+	// +kubebuilder:default=10
+	// +kubebuilder:validation:Minimum=0
+	MaxConcurrentRuns int32 `json:"maxConcurrentRuns,omitempty"`
 }
 
 // SchemaMigrationRunRef is a pointer to one child run and its last observed phase.

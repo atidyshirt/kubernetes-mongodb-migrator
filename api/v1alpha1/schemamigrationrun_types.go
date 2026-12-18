@@ -35,7 +35,7 @@ const (
 type RunQuiesceSpec struct {
 	// +optional
 	// +kubebuilder:default=true
-	Required bool `json:"required,omitempty"`
+	Required bool `json:"required"`
 	// +optional
 	// +kubebuilder:default=90
 	AckTimeoutSeconds int32 `json:"ackTimeoutSeconds,omitempty"`
@@ -58,8 +58,8 @@ type SchemaMigrationRunSpec struct {
 	// +kubebuilder:validation:MinItems=1
 	Collections []string `json:"collections"`
 	// +kubebuilder:validation:Minimum=1
-	Version int64  `json:"version"`
-	Image   string `json:"image"`
+	Version int64          `json:"version"`
+	Image   string         `json:"image"`
 	Steps   MigrationSteps `json:"steps"`
 	// +optional
 	BackoffLimit int32 `json:"backoffLimit,omitempty"`
