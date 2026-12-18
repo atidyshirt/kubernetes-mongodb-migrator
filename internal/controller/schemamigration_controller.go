@@ -2,6 +2,8 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
@@ -65,6 +67,7 @@ func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 	runByTargetAndDB := make(map[string]*mongodbv1alpha1.SchemaMigrationRun, len(existingRuns.Items))
 	failedCount := int32(0)
+	activeCount := int32(0)
 	for i := range existingRuns.Items {
 		run := &existingRuns.Items[i]
 		runByTargetAndDB[targetDatabaseKey(run.Spec.TargetRef.Name, run.Spec.DatabaseName)] = run
@@ -72,7 +75,11 @@ func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		case mongodbv1alpha1.RunPhaseFailed, mongodbv1alpha1.RunPhaseRollbackFailed:
 			failedCount++
 		}
+		if !runFinished(run.Status.Phase) {
+			activeCount++
+		}
 	}
+	waitingForSlot := false
 
 	// The failure budget only stops NEW runs from being created. Runs already in
 	// progress are never touched by this check.
@@ -98,6 +105,15 @@ func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 					})
 					continue
 				}
+				if limit := migration.Spec.MaxConcurrentRuns; limit > 0 && activeCount >= limit {
+					waitingForSlot = true
+					status.Pending++
+					status.RunRefs = append(status.RunRefs, mongodbv1alpha1.SchemaMigrationRunRef{
+						Name: runName, TargetName: target.Name, DatabaseName: dbName, Phase: "NotStarted",
+					})
+					continue
+				}
+				activeCount++
 				err := r.createRun(ctx, &migration, target, dbName, runName)
 				if err != nil && !apierrors.IsAlreadyExists(err) {
 					return ctrl.Result{}, err
@@ -141,13 +157,31 @@ func (r *SchemaMigrationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 
 	logger.V(1).Info("reconciled SchemaMigration", "total", status.Total, "succeeded", status.Succeeded, "failed", status.Failed)
+	if waitingForSlot {
+		return ctrl.Result{RequeueAfter: quiescePollInterval}, nil
+	}
 	return ctrl.Result{}, nil
 }
 
+// runFinished reports whether a run holds no lock and starts no more Jobs.
+func runFinished(phase mongodbv1alpha1.SchemaMigrationRunPhase) bool {
+	switch phase {
+	case mongodbv1alpha1.RunPhaseReadyToResume, mongodbv1alpha1.RunPhaseRolledBack, mongodbv1alpha1.RunPhaseRollbackFailed:
+		return true
+	}
+	return false
+}
+
 func (r *SchemaMigrationReconciler) createRun(ctx context.Context, migration *mongodbv1alpha1.SchemaMigration, target *mongodbv1alpha1.MongoDBTarget, databaseName, runName string) error {
-	bindingRefs, err := r.resolveBindingRefs(ctx, migration)
-	if err != nil {
-		return err
+	var bindingRefs []string
+	if migration.Spec.Quiesce.Required {
+		var err error
+		if bindingRefs, err = r.resolveBindingRefs(ctx, migration); err != nil {
+			return err
+		}
+		if len(bindingRefs) == 0 {
+			return fmt.Errorf("quiesce is required, but bindingSelector matches no MongoDBWorkloadBinding")
+		}
 	}
 
 	run := &mongodbv1alpha1.SchemaMigrationRun{
@@ -218,12 +252,24 @@ func sanitizeForK8sName(name string) string {
 	return name
 }
 
+// maxRunNameLength leaves room for the Job's "-down" suffix: a Job's name is
+// also a label value on its Pods, and those stop at 63 characters.
+const maxRunNameLength = 63 - len("-down")
+
 func runNameFor(migrationName, targetName, databaseName string) string {
-	name := fmt.Sprintf("%s-%s-%s", migrationName, targetName, sanitizeForK8sName(databaseName))
-	if len(name) > 253 {
-		name = name[:253]
+	sanitized := sanitizeForK8sName(databaseName)
+	name := fmt.Sprintf("%s-%s-%s", migrationName, targetName, sanitized)
+	if len(name) <= maxRunNameLength && sanitized == databaseName {
+		return name
 	}
-	return strings.Trim(name, "-.")
+	// Without the hash, names cut to the same prefix, or databases that differ
+	// only in characters Kubernetes does not allow, would share one run.
+	sum := sha256.Sum256([]byte(migrationName + "/" + targetName + "/" + databaseName))
+	suffix := "-" + hex.EncodeToString(sum[:])[:10]
+	if limit := maxRunNameLength - len(suffix); len(name) > limit {
+		name = name[:limit]
+	}
+	return strings.Trim(name, "-.") + suffix
 }
 
 func targetDatabaseKey(targetName, databaseName string) string {
